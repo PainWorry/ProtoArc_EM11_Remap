@@ -54,9 +54,35 @@ protoarc-remap --daemon
 
 ---
 
-## 🪟 Windows Setup (PowerShell & AutoHotkey v2)
+## 🪟 Windows Setup (Portable & AutoHotkey v2)
 
-### 1. Install AutoHotkey v2 & Ahk2Exe Compiler
+### 1-Click Installation & Autostart (Recommended)
+
+No AutoHotkey installation is required. The repository includes a pre-compiled standalone binary `ProtoArc_EM11_Remap.exe`.
+
+1. Clone or download this repository:
+   ```cmd
+   git clone https://github.com/PainWorry/ProtoArc_EM11_Remap.git
+   cd ProtoArc_EM11_Remap
+   ```
+2. Double-click **`install-windows.bat`** (or execute `.\install-windows.bat`).
+
+This will automatically:
+1. Deploy `ProtoArc_EM11_Remap.exe` to a permanent location at `%LOCALAPPDATA%\ProtoArc_EM11_Remap\`.
+2. Configure the Windows Startup shortcut (`shell:startup`) so it autostarts on every Windows boot.
+3. Launch the remap process immediately in the background.
+
+### 1-Click Uninstallation
+
+Double-click **`uninstall-windows.bat`** to stop the background process, remove the Windows Startup shortcut, and clean up deployed files.
+
+---
+
+### Advanced / Custom Rebuild (Compiling from Source)
+
+If you wish to customize the hotkey definitions or recompile the `.ahk` script yourself:
+
+#### 1. Install AutoHotkey v2 & Ahk2Exe Compiler
 
 Open **PowerShell** and execute:
 
@@ -89,15 +115,9 @@ Set-ItemProperty -Path "$shellKey\Compile" -Name "(Default)" -Value "Compile scr
 Set-ItemProperty -Path "$shellKey\Compile\Command" -Name "(Default)" -Value "`"$compilerDir\Ahk2Exe.exe`" /in `"%l`" %*"
 ```
 
----
+#### 2. Modify the Mouse Remap Script (`ProtoArc_EM11_Remap.ahk`)
 
-### 2. Create the Mouse Remap Script
-
-```powershell
-$scriptDir = "$env:USERPROFILE\Documents\AutoHotkey\ProtoArc_EM11_Remap"
-if (!(Test-Path $scriptDir)) { New-Item -ItemType Directory -Path $scriptDir -Force }
-
-@'
+```autohotkey
 #Requires AutoHotkey v2.0
 #SingleInstance Force
 
@@ -108,55 +128,16 @@ A_IconTip := "ProtoArc EM11 NL Remap`nFront: Copy | Back: Paste"
 
 ; Back thumb button (Browser Back) -> Paste
 *XButton1::Send "^v"
-'@ | Set-Content -Path "$scriptDir\ProtoArc_EM11_Remap.ahk" -Encoding UTF8
 ```
 
----
-
-### 3. Compile to Standalone `.exe` via Command Line
+#### 3. Compile to Standalone `.exe` via Command Line
 
 ```powershell
-$scriptDir = "$env:USERPROFILE\Documents\AutoHotkey\ProtoArc_EM11_Remap"
+$scriptDir = "."
 $compiler = "$env:LOCALAPPDATA\Programs\AutoHotkey\Compiler\Ahk2Exe.exe"
 $baseBin = "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey64.exe"
 
 Start-Process -FilePath $compiler `
   -ArgumentList "/in `"$scriptDir\ProtoArc_EM11_Remap.ahk`" /out `"$scriptDir\ProtoArc_EM11_Remap.exe`" /base `"$baseBin`"" `
   -Wait
-```
-
----
-
-### 4. Add to Windows Startup & Launch
-
-```powershell
-$scriptDir = "$env:USERPROFILE\Documents\AutoHotkey\ProtoArc_EM11_Remap"
-$exePath = "$scriptDir\ProtoArc_EM11_Remap.exe"
-$startupDir = [Environment]::GetFolderPath("Startup")
-
-# Create startup shortcut (.lnk)
-$WshShell = New-Object -ComObject WScript.Shell
-$Shortcut = $WshShell.CreateShortcut("$startupDir\ProtoArc_EM11_Remap.lnk")
-$Shortcut.TargetPath = $exePath
-$Shortcut.WorkingDirectory = $scriptDir
-$Shortcut.Description = "ProtoArc EM11 NL Remap (Front=Copy, Back=Paste)"
-$Shortcut.Save()
-
-# Launch immediately
-Start-Process -FilePath $exePath
-```
-
----
-
-### 5. Deploying to Another Windows Computer (Portable)
-
-Because `ProtoArc_EM11_Remap.exe` is a pre-compiled standalone binary:
-1. **Copy only `ProtoArc_EM11_Remap.exe`** to the new machine (no AutoHotkey required).
-2. On the new machine, run this single PowerShell command to copy it directly into Startup and launch it:
-
-```powershell
-# Run from the directory where ProtoArc_EM11_Remap.exe is saved:
-$dest = "$([Environment]::GetFolderPath('Startup'))\ProtoArc_EM11_Remap.exe"
-Copy-Item ".\ProtoArc_EM11_Remap.exe" $dest -Force
-Start-Process $dest
 ```
