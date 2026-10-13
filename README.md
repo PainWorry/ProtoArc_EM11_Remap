@@ -1,10 +1,62 @@
 # ProtoArc EM11 NL Mouse Remap Setup Guide
 
-This guide documents the full command-line setup for installing AutoHotkey v2, installing the Ahk2Exe compiler, building the standalone mouse remap executable, and registering it to run on Windows startup.
+Cross-platform remapping utility and setup guide for the **ProtoArc EM11 NL** ergonomic mouse to map side action buttons as **Copy** and **Paste**.
+
+* **Front action button** (`XButton2` / Mouse Button 9) $\rightarrow$ **Copy** (`Ctrl + C`)
+* **Back action button** (`XButton1` / Mouse Button 8) $\rightarrow$ **Paste** (`Ctrl + V`)
 
 ---
 
-## 1. Install AutoHotkey v2 & Ahk2Exe Compiler
+## 🐧 Linux Setup (Linux Mint / Ubuntu / Debian / X11)
+
+On Linux, Windows `.exe` driver hooks cannot intercept host X11 mouse events. This repository includes a native, zero-overhead background service (`protoarc-remap`) using `python3-xlib`.
+
+### 1-Line Installation & Autostart
+
+Run the installer directly from the repository folder:
+
+```bash
+git clone https://github.com/PainWorry/ProtoArc_EM11_Remap.git
+cd ProtoArc_EM11_Remap
+./install-linux.sh
+```
+
+This will:
+1. Ensure the required dependency (`python3-xlib`) is present.
+2. Install the daemon executable to `~/.local/bin/protoarc-remap`.
+3. Configure the Linux Mint / Cinnamon startup entry at `~/.config/autostart/protoarc-remap.desktop`.
+4. Launch the background daemon immediately.
+
+### Management Commands
+
+```bash
+# Check service status
+protoarc-remap --status
+
+# Interactive test mode (see live button clicks and simulated keypresses)
+protoarc-remap --test
+
+# Swap actions (Front = Paste, Back = Copy)
+protoarc-remap --swap --daemon
+
+# Stop background service
+protoarc-remap --stop
+
+# Restart background daemon
+protoarc-remap --daemon
+```
+
+### Uninstallation
+
+```bash
+./uninstall-linux.sh
+```
+
+---
+
+## 🪟 Windows Setup (PowerShell & AutoHotkey v2)
+
+### 1. Install AutoHotkey v2 & Ahk2Exe Compiler
 
 Open **PowerShell** and execute:
 
@@ -39,11 +91,7 @@ Set-ItemProperty -Path "$shellKey\Compile\Command" -Name "(Default)" -Value "`"$
 
 ---
 
-## 2. Create the Mouse Remap Script
-
-Button mapping for **ProtoArc EM11 NL**:
-* **Front action button** (`XButton2` / Mouse Button 5) $\rightarrow$ Copy (`Ctrl + C`)
-* **Back action button** (`XButton1` / Mouse Button 4) $\rightarrow$ Paste (`Ctrl + V`)
+### 2. Create the Mouse Remap Script
 
 ```powershell
 $scriptDir = "$env:USERPROFILE\Documents\AutoHotkey\ProtoArc_EM11_Remap"
@@ -65,7 +113,7 @@ A_IconTip := "ProtoArc EM11 NL Remap`nFront: Copy | Back: Paste"
 
 ---
 
-## 3. Compile to Standalone `.exe` via Command Line
+### 3. Compile to Standalone `.exe` via Command Line
 
 ```powershell
 $scriptDir = "$env:USERPROFILE\Documents\AutoHotkey\ProtoArc_EM11_Remap"
@@ -79,7 +127,7 @@ Start-Process -FilePath $compiler `
 
 ---
 
-## 4. Add to Windows Startup & Launch
+### 4. Add to Windows Startup & Launch
 
 ```powershell
 $scriptDir = "$env:USERPROFILE\Documents\AutoHotkey\ProtoArc_EM11_Remap"
@@ -100,7 +148,7 @@ Start-Process -FilePath $exePath
 
 ---
 
-## 5. Deploying to Another Computer (Portable)
+### 5. Deploying to Another Windows Computer (Portable)
 
 Because `ProtoArc_EM11_Remap.exe` is a pre-compiled standalone binary:
 1. **Copy only `ProtoArc_EM11_Remap.exe`** to the new machine (no AutoHotkey required).

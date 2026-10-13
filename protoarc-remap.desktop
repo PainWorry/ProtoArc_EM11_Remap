@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ProtoArc EM11 Remap
+Comment=Map ProtoArc mouse action buttons to Copy and Paste
+Exec=/home/herrenk/.local/bin/protoarc-remap --daemon
+Icon=input-mouse
+Terminal=false
+StartupNotify=false
+X-GNOME-Autostart-enabled=true
+X-Cinnamon-Autostart-enabled=true

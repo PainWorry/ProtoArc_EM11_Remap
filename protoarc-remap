@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""
+ProtoArc EM11 Mouse Button Remapper for Linux Mint (Cinnamon / X11)
+Native Linux replacement for ProtoArc_EM11_Remap.exe (AutoHotkey)
+
+Default Mapping (1:1 match with ProtoArc_EM11_Remap.exe):
+  - Front Side Button (Mouse Button 9 / XButton2) -> Ctrl+C (Copy)
+  - Back Side Button  (Mouse Button 8 / XButton1) -> Ctrl+V (Paste)
+"""
+
+import sys
+import os
+import signal
+import time
+import argparse
+
+PID_FILE = "/tmp/protoarc-remap.pid"
+
+def is_pid_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except (OSError, ProcessLookupError):
+        return False
+
+def stop_daemon():
+    if os.path.exists(PID_FILE):
+        try:
+            with open(PID_FILE, "r") as f:
+                pid = int(f.read().strip())
+            if is_pid_running(pid):
+                os.kill(pid, signal.SIGTERM)
+                # Wait briefly for process to exit
+                for _ in range(20):
+                    if not is_pid_running(pid):
+                        break
+                    time.sleep(0.1)
+                if is_pid_running(pid):
+                    os.kill(pid, signal.SIGKILL)
+                print(f"[protoarc-remap] Stopped running process (PID {pid}).")
+            else:
+                print("[protoarc-remap] Removed stale PID file.")
+        except Exception as e:
+            print(f"[protoarc-remap] Notice while stopping process: {e}")
+        try:
+            os.remove(PID_FILE)
+        except OSError:
+            pass
+    else:
+        print("[protoarc-remap] No running instance found.")
+
+def status_daemon():
+    if os.path.exists(PID_FILE):
+        try:
+            with open(PID_FILE, "r") as f:
+                pid = int(f.read().strip())
+            if is_pid_running(pid):
+                print(f"[protoarc-remap] Service is RUNNING (PID {pid}).")
+                return 0
+        except Exception:
+            pass
+    print("[protoarc-remap] Service is NOT running.")
+    return 1
+
+def run_remapper(test_mode=False, swap=False):
+    # If already running and starting a new daemon, stop the old one
+    if not test_mode and os.path.exists(PID_FILE):
+        try:
+            with open(PID_FILE, "r") as f:
+                existing_pid = int(f.read().strip())
+            if is_pid_running(existing_pid):
+                os.kill(existing_pid, signal.SIGTERM)
+                time.sleep(0.2)
+        except Exception:
+            pass
+
+    try:
+        from Xlib import X, display, XK
+        from Xlib.ext import xtest
+    except ImportError:
+        sys.exit("[protoarc-remap] Error: python3-xlib is required. Install via: sudo apt install python3-xlib")
+
+    # Connect to X display (with retry for system boot / login initialization)
+    disp = None
+    for _ in range(15):
+        try:
+            disp = display.Display()
+            break
+        except Exception:
+            time.sleep(1)
+
+    if disp is None:
+        sys.exit("[protoarc-remap] Error: Could not connect to X display.")
+
+    root = disp.screen().root
+
+    ctrl_key = disp.keysym_to_keycode(XK.XK_Control_L)
+    c_key = disp.keysym_to_keycode(XK.XK_c)
+    v_key = disp.keysym_to_keycode(XK.XK_v)
+
+    # By default (matches ProtoArc_EM11_Remap.exe):
+    # Button 9 (Front) -> Copy (Ctrl+C)
+    # Button 8 (Back)  -> Paste (Ctrl+V)
+    if swap:
+        front_action = ("Paste (Ctrl+V)", v_key)
+        back_action = ("Copy (Ctrl+C)", c_key)
+    else:
+        front_action = ("Copy (Ctrl+C)", c_key)
+        back_action = ("Paste (Ctrl+V)", v_key)
+
+    buttons = [8, 9]
+
+    # Grab buttons 8 and 9 on the root window
+    for btn in buttons:
+        root.grab_button(
+            btn,
+            X.AnyModifier,
+            True,
+            X.ButtonPressMask | X.ButtonReleaseMask,
+            X.GrabModeAsync,
+            X.GrabModeAsync,
+            X.NONE,
+            X.NONE
+        )
+    disp.sync()
+
+    if not test_mode:
+        with open(PID_FILE, "w") as f:
+            f.write(str(os.getpid()))
+
+    def cleanup(signum=None, frame=None):
+        if not test_mode and os.path.exists(PID_FILE):
+            try:
+                os.remove(PID_FILE)
+            except OSError:
+                pass
+        os._exit(0)
+
+    signal.signal(signal.SIGINT, cleanup)
+    signal.signal(signal.SIGTERM, cleanup)
+
+    def send_ctrl_combo(key_code, event_state):
+        ctrl_held = bool(event_state & X.ControlMask)
+        if not ctrl_held:
+            xtest.fake_input(disp, X.KeyPress, ctrl_key)
+
+        time.sleep(0.005)
+        xtest.fake_input(disp, X.KeyPress, key_code)
+        time.sleep(0.01)
+        xtest.fake_input(disp, X.KeyRelease, key_code)
+        time.sleep(0.005)
+
+        if not ctrl_held:
+            xtest.fake_input(disp, X.KeyRelease, ctrl_key)
+
+        disp.sync()
+
+    if test_mode:
+        print(f"[protoarc-remap] TEST MODE (PID {os.getpid()}):")
+        print(f"  Front Button (Mouse 9): {front_action[0]}")
+        print(f"  Back Button  (Mouse 8): {back_action[0]}")
+        print("Click your mouse side buttons to verify. Press Ctrl+C in terminal to exit.")
+
+    while True:
+        try:
+            event = disp.next_event()
+        except Exception:
+            break
+
+        if event.type == X.ButtonPress:
+            if event.detail == 9:
+                if test_mode:
+                    print(f"  -> Intercepted Front Button (9) -> Sending {front_action[0]}")
+                send_ctrl_combo(front_action[1], event.state)
+            elif event.detail == 8:
+                if test_mode:
+                    print(f"  -> Intercepted Back Button (8) -> Sending {back_action[0]}")
+                send_ctrl_combo(back_action[1], event.state)
+
+def main():
+    parser = argparse.ArgumentParser(description="ProtoArc EM11 Mouse Button Remapper for Linux Mint")
+    parser.add_argument("--test", action="store_true", help="Run interactively in foreground with live event logs")
+    parser.add_argument("--swap", action="store_true", help="Swap actions (Front=Paste, Back=Copy)")
+    parser.add_argument("--stop", action="store_true", help="Stop running remapper daemon")
+    parser.add_argument("--status", action="store_true", help="Check status of remapper daemon")
+    parser.add_argument("--daemon", action="store_true", help="Run as background daemon")
+
+    args = parser.parse_args()
+
+    if args.stop:
+        stop_daemon()
+    elif args.status:
+        sys.exit(status_daemon())
+    elif args.daemon:
+        # Fork to background daemon
+        if os.fork() > 0:
+            sys.exit(0)
+        os.setsid()
+        if os.fork() > 0:
+            sys.exit(0)
+        # Redirect standard file descriptors
+        devnull = open(os.devnull, "r+")
+        os.dup2(devnull.fileno(), sys.stdin.fileno())
+        os.dup2(devnull.fileno(), sys.stdout.fileno())
+        os.dup2(devnull.fileno(), sys.stderr.fileno())
+        run_remapper(test_mode=False, swap=args.swap)
+    else:
+        run_remapper(test_mode=args.test, swap=args.swap)
+
+if __name__ == "__main__":
+    main()
