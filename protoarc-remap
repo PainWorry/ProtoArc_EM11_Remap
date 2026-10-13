@@ -4,8 +4,8 @@ ProtoArc EM11 Mouse Button Remapper for Linux Mint (Cinnamon / X11)
 Native Linux replacement for ProtoArc_EM11_Remap.exe (AutoHotkey)
 
 Default Mapping (1:1 match with ProtoArc_EM11_Remap.exe):
-  - Front Side Button (Mouse Button 9 / XButton2) -> Ctrl+C (Copy)
-  - Back Side Button  (Mouse Button 8 / XButton1) -> Ctrl+V (Paste)
+  - Front Side Button (Mouse Button 9 / XButton2) -> Copy  (Ctrl+C / Ctrl+Shift+C in terminals)
+  - Back Side Button  (Mouse Button 8 / XButton1) -> Paste (Ctrl+V / Ctrl+Shift+V in terminals)
 """
 
 import sys
@@ -15,6 +15,12 @@ import time
 import argparse
 
 PID_FILE = "/tmp/protoarc-remap.pid"
+
+TERMINAL_CLASSES = {
+    "gnome-terminal", "x-terminal-emulator", "terminator", "konsole",
+    "xfce4-terminal", "mate-terminal", "tilix", "alacritty", "kitty",
+    "urxvt", "xterm", "lxterminal", "wezterm"
+}
 
 def is_pid_running(pid: int) -> bool:
     try:
@@ -30,7 +36,6 @@ def stop_daemon():
                 pid = int(f.read().strip())
             if is_pid_running(pid):
                 os.kill(pid, signal.SIGTERM)
-                # Wait briefly for process to exit
                 for _ in range(20):
                     if not is_pid_running(pid):
                         break
@@ -62,15 +67,31 @@ def status_daemon():
     print("[protoarc-remap] Service is NOT running.")
     return 1
 
+def is_terminal_window(disp, root, net_active_atom):
+    try:
+        prop = root.get_full_property(net_active_atom, 0)
+        if prop and prop.value:
+            win_id = prop.value[0]
+            if win_id:
+                win = disp.create_resource_object("window", win_id)
+                wm_class = win.get_wm_class()
+                if wm_class:
+                    for cls in wm_class:
+                        if cls and any(term in cls.lower() for term in TERMINAL_CLASSES):
+                            return True
+    except Exception:
+        pass
+    return False
+
 def run_remapper(test_mode=False, swap=False):
-    # If already running and starting a new daemon, stop the old one
+    # If already running and starting a new instance, stop old instance
     if not test_mode and os.path.exists(PID_FILE):
         try:
             with open(PID_FILE, "r") as f:
                 existing_pid = int(f.read().strip())
-            if is_pid_running(existing_pid):
+            if existing_pid != os.getpid() and is_pid_running(existing_pid):
                 os.kill(existing_pid, signal.SIGTERM)
-                time.sleep(0.2)
+                time.sleep(0.3)
         except Exception:
             pass
 
@@ -82,7 +103,7 @@ def run_remapper(test_mode=False, swap=False):
 
     # Connect to X display (with retry for system boot / login initialization)
     disp = None
-    for _ in range(15):
+    for attempt in range(30):
         try:
             disp = display.Display()
             break
@@ -95,27 +116,32 @@ def run_remapper(test_mode=False, swap=False):
     root = disp.screen().root
 
     ctrl_key = disp.keysym_to_keycode(XK.XK_Control_L)
+    shift_key = disp.keysym_to_keycode(XK.XK_Shift_L)
     c_key = disp.keysym_to_keycode(XK.XK_c)
     v_key = disp.keysym_to_keycode(XK.XK_v)
 
-    # By default (matches ProtoArc_EM11_Remap.exe):
-    # Button 9 (Front) -> Copy (Ctrl+C)
-    # Button 8 (Back)  -> Paste (Ctrl+V)
+    net_active_atom = disp.intern_atom("_NET_ACTIVE_WINDOW")
+
+    # Mapping:
+    # Button 9 (Front) -> Copy
+    # Button 8 (Back)  -> Paste
     if swap:
-        front_action = ("Paste (Ctrl+V)", v_key)
-        back_action = ("Copy (Ctrl+C)", c_key)
+        btn_copy = 8
+        btn_paste = 9
     else:
-        front_action = ("Copy (Ctrl+C)", c_key)
-        back_action = ("Paste (Ctrl+V)", v_key)
+        btn_copy = 9
+        btn_paste = 8
 
     buttons = [8, 9]
 
-    # Grab buttons 8 and 9 on the root window
+    # Grab buttons 8 and 9 on the root window globally
+    # IMPORTANT: owner_events MUST be False so that events are intercepted globally
+    # even when the pointer is hovering over GUI application windows (browsers, editors).
     for btn in buttons:
         root.grab_button(
             btn,
             X.AnyModifier,
-            True,
+            False,
             X.ButtonPressMask | X.ButtonReleaseMask,
             X.GrabModeAsync,
             X.GrabModeAsync,
@@ -139,10 +165,17 @@ def run_remapper(test_mode=False, swap=False):
     signal.signal(signal.SIGINT, cleanup)
     signal.signal(signal.SIGTERM, cleanup)
 
-    def send_ctrl_combo(key_code, event_state):
-        ctrl_held = bool(event_state & X.ControlMask)
-        if not ctrl_held:
+    def trigger_action(action_name, key_code, event_state):
+        is_term = is_terminal_window(disp, root, net_active_atom)
+        user_shift = bool(event_state & X.ShiftMask)
+        user_ctrl = bool(event_state & X.ControlMask)
+
+        use_shift = user_shift or is_term
+
+        if not user_ctrl:
             xtest.fake_input(disp, X.KeyPress, ctrl_key)
+        if use_shift and not user_shift:
+            xtest.fake_input(disp, X.KeyPress, shift_key)
 
         time.sleep(0.005)
         xtest.fake_input(disp, X.KeyPress, key_code)
@@ -150,16 +183,18 @@ def run_remapper(test_mode=False, swap=False):
         xtest.fake_input(disp, X.KeyRelease, key_code)
         time.sleep(0.005)
 
-        if not ctrl_held:
+        if use_shift and not user_shift:
+            xtest.fake_input(disp, X.KeyRelease, shift_key)
+        if not user_ctrl:
             xtest.fake_input(disp, X.KeyRelease, ctrl_key)
 
         disp.sync()
 
     if test_mode:
         print(f"[protoarc-remap] TEST MODE (PID {os.getpid()}):")
-        print(f"  Front Button (Mouse 9): {front_action[0]}")
-        print(f"  Back Button  (Mouse 8): {back_action[0]}")
-        print("Click your mouse side buttons to verify. Press Ctrl+C in terminal to exit.")
+        print(f"  Front Button (9): {'Copy' if btn_copy == 9 else 'Paste'}")
+        print(f"  Back Button  (8): {'Paste' if btn_paste == 8 else 'Copy'}")
+        print("Click your mouse side buttons to test. Press Ctrl+C in terminal to exit.")
 
     while True:
         try:
@@ -168,14 +203,14 @@ def run_remapper(test_mode=False, swap=False):
             break
 
         if event.type == X.ButtonPress:
-            if event.detail == 9:
+            if event.detail == btn_copy:
                 if test_mode:
-                    print(f"  -> Intercepted Front Button (9) -> Sending {front_action[0]}")
-                send_ctrl_combo(front_action[1], event.state)
-            elif event.detail == 8:
+                    print("  -> Intercepted Front Button (9) -> Sending Copy (Ctrl+C)")
+                trigger_action("Copy", c_key, event.state)
+            elif event.detail == btn_paste:
                 if test_mode:
-                    print(f"  -> Intercepted Back Button (8) -> Sending {back_action[0]}")
-                send_ctrl_combo(back_action[1], event.state)
+                    print("  -> Intercepted Back Button (8) -> Sending Paste (Ctrl+V)")
+                trigger_action("Paste", v_key, event.state)
 
 def main():
     parser = argparse.ArgumentParser(description="ProtoArc EM11 Mouse Button Remapper for Linux Mint")
@@ -184,6 +219,7 @@ def main():
     parser.add_argument("--stop", action="store_true", help="Stop running remapper daemon")
     parser.add_argument("--status", action="store_true", help="Check status of remapper daemon")
     parser.add_argument("--daemon", action="store_true", help="Run as background daemon")
+    parser.add_argument("--foreground", action="store_true", help="Run in foreground (for systemd service)")
 
     args = parser.parse_args()
 

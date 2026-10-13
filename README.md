@@ -2,8 +2,8 @@
 
 Cross-platform remapping utility and setup guide for the **ProtoArc EM11 NL** ergonomic mouse to map side action buttons as **Copy** and **Paste**.
 
-* **Front action button** (`XButton2` / Mouse Button 9) $\rightarrow$ **Copy** (`Ctrl + C`)
-* **Back action button** (`XButton1` / Mouse Button 8) $\rightarrow$ **Paste** (`Ctrl + V`)
+* **Front action button** (`XButton2` / Mouse Button 9) $\rightarrow$ **Copy** (`Ctrl + C` / `Ctrl + Shift + C` in terminals)
+* **Back action button** (`XButton1` / Mouse Button 8) $\rightarrow$ **Paste** (`Ctrl + V` / `Ctrl + Shift + V` in terminals)
 
 ---
 
@@ -25,12 +25,16 @@ This will:
 1. Ensure the required dependency (`python3-xlib`) is present.
 2. Install the daemon executable to `~/.local/bin/protoarc-remap`.
 3. Configure the Linux Mint / Cinnamon startup entry at `~/.config/autostart/protoarc-remap.desktop`.
-4. Launch the background daemon immediately.
+4. Install and enable the **systemd user service** (`protoarc-remap.service`) for bulletproof startup and auto-recovery.
+5. Launch the background daemon immediately.
 
 ### Management Commands
 
 ```bash
-# Check service status
+# Check service status via systemd
+systemctl --user status protoarc-remap
+
+# Or check status via CLI
 protoarc-remap --status
 
 # Interactive test mode (see live button clicks and simulated keypresses)
@@ -40,10 +44,10 @@ protoarc-remap --test
 protoarc-remap --swap --daemon
 
 # Stop background service
-protoarc-remap --stop
+systemctl --user stop protoarc-remap
 
 # Restart background daemon
-protoarc-remap --daemon
+systemctl --user restart protoarc-remap
 ```
 
 ### Uninstallation
